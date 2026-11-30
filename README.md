@@ -1,5 +1,7 @@
 # 🧪 PHARMA INNOVATION AGENTIC AI SYSTEM
 
+![Demo](docs/demo.gif)
+
 ## Overview
 
 **PharmaAI** is an enterprise-grade **Agentic AI system** that accelerates pharmaceutical innovation by automating the discovery of new product opportunities using coordinated AI agents.
