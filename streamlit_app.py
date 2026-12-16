@@ -415,83 +415,56 @@ if st.session_state.search_results:
     
     st.markdown("### <span style='color:#00FFD9'>📈 Market & Innovation Metrics</span>", unsafe_allow_html=True)
     
-    # Row 1: Market Analysis
-    if "market_analysis" in findings:
-        market = findings["market_analysis"]
-        col1, col2, col3 = st.columns(3)
-        
-        with col1:
-            st.metric(
-                "💰 Market Size",
-                market.get("current_market_size", "N/A")
-            )
-        
-        with col2:
-            st.metric(
-                "📊 Growth Rate",
-                market.get("market_growth_rate", "N/A")
-            )
-        
-        with col3:
-            unmet_score = market.get("unmet_needs_score", 0)
-            score_pct = f"{unmet_score:.1%}" if isinstance(unmet_score, (int, float)) else unmet_score
-            st.metric(
-                "🎯 Unmet Needs Score",
-                score_pct
-            )
-        
-        st.markdown("<div class='metric-row'></div>", unsafe_allow_html=True)
-    
-    # Row 2: Patent Analysis
-    if "patent_analysis" in findings:
-        patent = findings["patent_analysis"]
-        col1, col2, col3 = st.columns(3)
-        
-        with col1:
-            st.metric(
-                "📜 Total Patents",
-                patent.get("total_patents", "N/A")
-            )
-        
-        with col2:
-            st.metric(
-                "✅ Active Patents",
-                patent.get("active_patents", "N/A")
-            )
-        
-        with col3:
-            st.metric(
-                "🔓 Freedom to Operate",
-                patent.get("freedom_to_operate", "N/A")
-            )
-        
-        st.markdown("<div class='metric-row'></div>", unsafe_allow_html=True)
-    
-    # Row 3: Clinical Trials
+    # Only sources that actually returned data get metrics. Market and patent
+    # figures are not shown at all unless those sources are configured, so an
+    # "N/A" tile can never be mistaken for a real number.
     if "clinical_trials" in findings:
         trials = findings["clinical_trials"]
         col1, col2, col3 = st.columns(3)
-        
+
         with col1:
             st.metric(
-                "🏥 Ongoing Trials",
-                trials.get("total_trials", "N/A")
+                "🏥 Trials on registry",
+                trials.get("total_matching_registry", "—")
             )
-        
+
         with col2:
             st.metric(
-                "📚 Total Publications",
-                findings.get("scientific_literature", {}).get("total_publications", "N/A")
+                "📥 Trials retrieved",
+                trials.get("total_returned", "—")
             )
-        
+
         with col3:
-            st.metric(
-                "🔬 Phase Distribution",
-                f"1:{trials['trials_by_phase'].get('Phase 1', 0)} 2:{trials['trials_by_phase'].get('Phase 2', 0)} 3:{trials['trials_by_phase'].get('Phase 3', 0)}"
+            by_phase = trials.get("trials_by_phase") or {}
+            summary = " ".join(
+                f"{phase.replace('PHASE', 'P')}:{count}"
+                for phase, count in sorted(by_phase.items())
             )
-        
+            st.metric("🔬 By phase", summary or "—")
+
+        st.caption(f"Source: {trials.get('source')} · retrieved {trials.get('retrieved_at', '')[:19]}")
         st.markdown("<div class='metric-row'></div>", unsafe_allow_html=True)
-    
+
+    if "literature" in findings:
+        literature = findings["literature"]
+        col1, col2 = st.columns(2)
+
+        with col1:
+            st.metric("📚 Publications matching", literature.get("total_matching", "—"))
+
+        with col2:
+            st.metric("📥 Publications retrieved", literature.get("total_returned", "—"))
+
+        st.caption(f"Source: {literature.get('source')} · query: {literature.get('search_query', '')}")
+        st.markdown("<div class='metric-row'></div>", unsafe_allow_html=True)
+
+    # What could not be looked up, and why.
+    if findings.get("data_gaps"):
+        st.markdown("#### Data not available")
+        st.caption("No figures are shown for these. Nothing below is estimated.")
+        for gap in findings["data_gaps"]:
+            st.warning(f"**{gap['agent']}** — {gap['reason']}")
+
     st.divider()
     
     # ═══════════════════════════════════════════════════════════════════════════════
@@ -517,39 +490,24 @@ if st.session_state.search_results:
     )
     
     with tab1:
-        if "market_analysis" in findings:
-            market = findings["market_analysis"]
-            st.markdown("#### <span style='color:#00CED1'>Market Overview</span>", unsafe_allow_html=True)
-            
-            col1, col2 = st.columns(2)
-            
-            with col1:
-                st.write("**Competitors:**")
-                if "competitors" in market:
-                    competitors_df = pd.DataFrame(market["competitors"])
-                    st.dataframe(competitors_df, use_container_width=True)
-            
-            with col2:
-                st.write("**Top Indications:**")
-                if "top_indications" in market:
-                    indications_df = pd.DataFrame(market["top_indications"])
-                    st.dataframe(indications_df, use_container_width=True)
-        else:
-            st.info("No market analysis data available")
-    
-    with tab2:
-        if "patent_analysis" in findings:
-            patent = findings["patent_analysis"]
-            st.markdown("#### <span style='color:#00CED1'>Patent Landscape</span>", unsafe_allow_html=True)
-            
-            col1, col2 = st.columns(2)
-            
-            with col1:
-                st.metric("Total Patents", patent.get("total_patents", "N/A"))
-                st.metric("Active Patents", patent.get("active_patents", "N/A"))
-            
-            with col2:
-                st.metric("Freedom to Operate", patent.get("freedom_to_operate", "N/A"))
+        if "clinical_trials" in findings:
+            trials = findings["clinical_trials"]
+            st.markdown("**Clinical trials**")
+            st.caption(trials.get("query_url") or trials.get("source", ""))
+            for trial in trials.get("trials", [])[:10]:
+                st.markdown(
+                    f"- [{trial['trial_id']}]({trial['url']}) — {trial['title'][:110]} "
+                    f"({trial['phase']}, {trial['status']})"
+                )
+
+        if "literature" in findings:
+            literature = findings["literature"]
+            st.markdown("**Publications**")
+            for paper in literature.get("papers", [])[:10]:
+                st.markdown(
+                    f"- [{paper['title'][:110]}]({paper['url']}) — "
+                    f"{paper['journal']} ({paper['year']})"
+                )
             
             st.write("**Key Patents:**")
             if "key_patents" in patent:

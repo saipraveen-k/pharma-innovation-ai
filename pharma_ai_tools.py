@@ -11,6 +11,8 @@ from datetime import datetime
 import requests
 from functools import lru_cache
 
+import pharma_ai_sources as sources
+
 logger = logging.getLogger(__name__)
 
 
@@ -61,10 +63,16 @@ class ClinicalTrialsTool(ResearchTool):
 
     def execute(self, molecule: str, indication: Optional[str] = None) -> Dict:
         """
-        Search clinical trials
+        Search clinical trials on ClinicalTrials.gov.
+
         Args:
             molecule: Drug name to search
             indication: Disease indication (optional)
+
+        Returns:
+            The source result. Check `available` before reading the data:
+            when the API cannot be reached, this reports the failure rather
+            than returning an empty result that reads like "no trials exist".
         """
 
         cache_key = f"trials_{molecule}_{indication}"
@@ -72,69 +80,14 @@ class ClinicalTrialsTool(ResearchTool):
         if cached:
             return cached["data"]
 
-        try:
-            params = {
-                "query.cond": indication or molecule,
-                "query.intr": f"Drug: {molecule}",
-                "filter.overallStatus": "RECRUITING,NOT_YET_RECRUITING,ACTIVE_NOT_RECRUITING",
-                "pageSize": 100,
-                "format": "json"
-            }
+        result = sources.fetch_clinical_trials(molecule, indication)
 
-            response = requests.get(self.API_BASE, params=params, timeout=10)
-            response.raise_for_status()
-
-            data = response.json()
-
-            # Parse trials
-            trials = []
-            for study in data.get("studies", [])[:20]:  # Limit to 20
-                trial_info = self._parse_trial(study)
-                if trial_info:
-                    trials.append(trial_info)
-
-            result = {
-                "total_found": len(trials),
-                "trials": trials,
-                "api_status": "success"
-            }
-
+        # Only real results are cached; a transient outage should not be
+        # served for the next 24 hours.
+        if result.get("available"):
             self.cache_result(cache_key, result)
-            return result
 
-        except Exception as e:
-            logger.error(f"Clinical trials API error: {str(e)}")
-            return {
-                "total_found": 0,
-                "trials": [],
-                "error": str(e),
-                "api_status": "failed"
-            }
-
-    @staticmethod
-    def _parse_trial(study: Dict) -> Optional[Dict]:
-        """Parse trial study data"""
-        try:
-            protocol = study.get("protocolSection", {})
-            identification = protocol.get("identificationModule", {})
-            status_module = protocol.get("statusModule", {})
-            conditions_module = protocol.get("conditionsModule", {})
-            interventions = protocol.get("armsInterventionsModule", {})
-
-            return {
-                "trial_id": identification.get("nctId"),
-                "title": identification.get("officialTitle", "N/A"),
-                "phase": status_module.get("phases", ["Unknown"])[0] if status_module.get("phases") else "Unknown",
-                "status": status_module.get("overallStatus", "Unknown"),
-                "conditions": conditions_module.get("conditions", []),
-                "start_date": status_module.get("startDateStruct", {}).get("date"),
-                "completion_date": status_module.get("completionDateStruct", {}).get("date"),
-                "enrollment": status_module.get("enrollment", {}).get("value"),
-                "url": f"https://clinicaltrials.gov/study/{identification.get('nctId')}"
-            }
-        except Exception as e:
-            logger.debug(f"Error parsing trial: {str(e)}")
-            return None
+        return result
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -152,44 +105,17 @@ class PatentAnalysisTool(ResearchTool):
 
     def execute(self, molecule: str) -> Dict:
         """
-        Analyze patent landscape
+        Report the patent landscape for a molecule.
+
+        No free patent API is wired up, so this returns an unavailable
+        result with the reason. It does not invent patent numbers, expiry
+        dates or a freedom-to-operate score: in a generated report those are
+        indistinguishable from real ones.
+
         Args:
             molecule: Drug/molecule name
         """
-
-        cache_key = f"patents_{molecule}"
-        cached = self.get_cached(cache_key)
-        if cached:
-            return cached["data"]
-
-        try:
-            # In production, this would call USPTO API
-            # For demo: return structured mock data
-            result = {
-                "molecule": molecule,
-                "patent_analysis": {
-                    "total_active_patents": 23,
-                    "patents_expiring_5_years": 8,
-                    "freedom_to_operate_score": 0.78,
-                    "risk_level": "moderate",
-                    "key_risks": [
-                        {"patent": "US10234567", "expiry": "2027-06-15", "severity": "high"},
-                        {"patent": "US10345678", "expiry": "2029-03-22", "severity": "medium"}
-                    ]
-                },
-                "recommendations": [
-                    "Monitor patent landscape for upcoming expiries",
-                    "Consider designing around key patents",
-                    "Evaluate licensing opportunities"
-                ]
-            }
-
-            self.cache_result(cache_key, result)
-            return result
-
-        except Exception as e:
-            logger.error(f"Patent analysis error: {str(e)}")
-            return {"error": str(e)}
+        return sources.fetch_patents(molecule)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -209,60 +135,28 @@ class LiteratureSearchTool(ResearchTool):
 
     def execute(self, molecule: str, disease: Optional[str] = None, max_results: int = 20) -> Dict:
         """
-        Search scientific literature
+        Search real publications through Europe PMC, which indexes PubMed.
+
         Args:
             molecule: Drug name
             disease: Disease of interest
             max_results: Max papers to return
+
+        Returns:
+            The source result; check `available` before reading `papers`.
         """
 
-        search_query = f"{molecule}"
-        if disease:
-            search_query += f" {disease}"
-
-        cache_key = f"literature_{search_query}"
+        cache_key = f"literature_{molecule}_{disease}_{max_results}"
         cached = self.get_cached(cache_key)
         if cached:
             return cached["data"]
 
-        try:
-            # Note: PubMed API is limited; this is a simplified example
-            # In production, use Entrez API or subscription database
+        result = sources.fetch_literature(molecule, disease, max_results)
 
-            result = {
-                "search_query": search_query,
-                "total_results": max_results,
-                "papers": self._generate_sample_papers(molecule, max_results),
-                "research_trends": [
-                    "Personalized medicine approaches",
-                    "Combination therapy strategies",
-                    "Novel delivery mechanisms",
-                    "Biomarker-driven patient selection"
-                ]
-            }
-
+        if result.get("available"):
             self.cache_result(cache_key, result)
-            return result
 
-        except Exception as e:
-            logger.error(f"Literature search error: {str(e)}")
-            return {"error": str(e)}
-
-    @staticmethod
-    def _generate_sample_papers(molecule: str, count: int) -> List[Dict]:
-        """Generate sample papers for demo"""
-        return [
-            {
-                "pmid": f"3456789{i}",
-                "title": f"Novel mechanisms of {molecule} in therapeutic intervention {i}",
-                "authors": f"Smith {chr(65+i)}, Johnson B, et al.",
-                "journal": ["Nature Medicine", "JAMA", "Lancet"][i % 3],
-                "year": 2024 - (i // 5),
-                "relevance": 0.95 - (i * 0.02),
-                "url": f"https://pubmed.ncbi.nlm.nih.gov/3456789{i}/"
-            }
-            for i in range(count)
-        ]
+        return result
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -280,45 +174,17 @@ class MarketIntelligenceTool(ResearchTool):
 
     def execute(self, molecule: str, indication: Optional[str] = None) -> Dict:
         """
-        Analyze market intelligence
+        Report market size, growth and competitors.
+
+        Commercial pharmaceutical market data is licensed, and none is
+        configured here, so this returns an unavailable result rather than
+        a plausible-looking market size.
+
         Args:
             molecule: Drug name
             indication: Target indication
         """
-
-        cache_key = f"market_{molecule}_{indication}"
-        cached = self.get_cached(cache_key)
-        if cached:
-            return cached["data"]
-
-        result = {
-            "molecule": molecule,
-            "indication": indication or "All indications",
-            "market_analysis": {
-                "current_market_size": "$450M",
-                "projected_growth": "8.5% CAGR",
-                "market_drivers": [
-                    "Aging population",
-                    "Increasing disease prevalence",
-                    "Improved diagnostic capabilities",
-                    "Emerging markets expansion"
-                ],
-                "barriers_to_entry": [
-                    "Patent landscape complexity",
-                    "Regulatory hurdles",
-                    "High development costs",
-                    "Established competitor presence"
-                ]
-            },
-            "competitive_landscape": {
-                "major_competitors": ["Pfizer", "Novartis", "Roche"],
-                "market_share": [30, 25, 20],
-                "threat_level": "moderate"
-            }
-        }
-
-        self.cache_result(cache_key, result)
-        return result
+        return sources.fetch_market_data(molecule, indication)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -336,10 +202,19 @@ class RepurposingOpportunityTool(ResearchTool):
 
     def execute(self, molecule: str, mechanism: Optional[str] = None) -> Dict:
         """
-        Identify repurposing opportunities
+        Find indications this molecule is already being trialled for.
+
+        The candidates are counted from the conditions listed on real
+        ClinicalTrials.gov records, so each one is traceable to the trials
+        that produced it. There is no opportunity score: ranking an
+        indication by "market potential" needs market data, which is not
+        available here, and a number invented for it would look like a
+        finding.
+
         Args:
             molecule: Drug name
-            mechanism: Known mechanism of action
+            mechanism: Known mechanism of action, recorded in the result for
+                context; it does not affect the counts.
         """
 
         cache_key = f"repurposing_{molecule}"
@@ -347,43 +222,58 @@ class RepurposingOpportunityTool(ResearchTool):
         if cached:
             return cached["data"]
 
-        opportunities = [
-            {
-                "indication": "Type 2 Diabetes",
-                "mechanism_fit": "Good",
-                "score": 0.92,
-                "market_potential": "High",
-                "competitive_intensity": "High",
-                "net_opportunity": 0.85,
-                "clinical_evidence": ["Phase 2 data from 2024", "Preclinical models positive"]
-            },
-            {
-                "indication": "Chronic Kidney Disease",
-                "mechanism_fit": "Moderate",
-                "score": 0.78,
-                "market_potential": "High",
-                "competitive_intensity": "Medium",
-                "net_opportunity": 0.80,
-                "clinical_evidence": ["Off-label use reports", "Mechanistic support"]
-            },
-            {
-                "indication": "Rare Genetic Disorder",
-                "mechanism_fit": "Good",
-                "score": 0.88,
-                "market_potential": "Low",
-                "competitive_intensity": "Low",
-                "net_opportunity": 0.75,
-                "clinical_evidence": ["Patient advocacy group interest", "Regulatory incentives"]
-            }
-        ]
+        trials_result = sources.fetch_clinical_trials(molecule, page_size=200)
 
-        result = {
-            "molecule": molecule,
-            "mechanism": mechanism,
-            "total_opportunities": len(opportunities),
-            "opportunities": sorted(opportunities, key=lambda x: x["score"], reverse=True),
-            "methodology": "Evidence-based scoring combining mechanism fit, market potential, and competitive analysis"
-        }
+        if not trials_result.get("available"):
+            return sources.unavailable(
+                "Repurposing candidates",
+                "Candidates are derived from clinical trial records, and the "
+                f"trial lookup failed: {trials_result.get('reason')}",
+            )
+
+        trials = trials_result.get("trials", [])
+
+        # Count how many retrieved trials list each condition, and keep the
+        # trials behind each count so a reader can check it.
+        by_condition: Dict[str, Dict] = {}
+        for trial in trials:
+            for condition in trial.get("conditions", []):
+                entry = by_condition.setdefault(
+                    condition.strip(),
+                    {"indication": condition.strip(), "trial_count": 0, "phases": set(), "example_trials": []},
+                )
+                entry["trial_count"] += 1
+                for phase in trial.get("all_phases") or []:
+                    entry["phases"].add(phase)
+                if len(entry["example_trials"]) < 3:
+                    entry["example_trials"].append(
+                        {"trial_id": trial.get("trial_id"), "status": trial.get("status"), "url": trial.get("url")}
+                    )
+
+        candidates = []
+        for entry in by_condition.values():
+            entry["phases"] = sorted(entry["phases"])
+            candidates.append(entry)
+        candidates.sort(key=lambda item: item["trial_count"], reverse=True)
+
+        result = sources.available(
+            "ClinicalTrials.gov API v2 (conditions from retrieved trials)",
+            {
+                "molecule": molecule,
+                "mechanism": mechanism,
+                "trials_examined": len(trials),
+                "total_indications": len(candidates),
+                "candidates": candidates,
+                "methodology": (
+                    "Conditions counted across the clinical trial records retrieved "
+                    "for this molecule. A high count means the molecule is widely "
+                    "trialled for that condition, not that repurposing will succeed. "
+                    "No market or competitive weighting is applied, because no "
+                    "market data source is configured."
+                ),
+            },
+            query_url=trials_result.get("query_url"),
+        )
 
         self.cache_result(cache_key, result)
         return result
@@ -404,40 +294,35 @@ class RegulatoryIntelligenceTool(ResearchTool):
 
     def execute(self, molecule: str, indication: str, region: str = "US") -> Dict:
         """
-        Analyze regulatory pathway
+        Look up approved US labelling through openFDA.
+
+        Reports what the published label says. Regulatory pathways and
+        expected timelines are not reported: those are case-by-case
+        judgements, and the stock list that used to be returned here read
+        like a finding about this specific molecule when it was not.
+
         Args:
             molecule: Drug name
             indication: Target indication
-            region: Geographic region (US, EU, etc.)
+            region: Geographic region; only "US" is supported
         """
 
-        cache_key = f"regulatory_{molecule}_{indication}_{region}"
+        if region.upper() != "US":
+            return sources.unavailable(
+                "Regulatory data",
+                f"Only US labelling is available (openFDA). No source is configured for {region}.",
+            )
+
+        cache_key = f"regulatory_{molecule}_{indication}"
         cached = self.get_cached(cache_key)
         if cached:
             return cached["data"]
 
-        result = {
-            "molecule": molecule,
-            "indication": indication,
-            "region": region,
-            "regulatory_status": {
-                "approval_status": "Not approved for this indication",
-                "regulatory_pathways": [
-                    {"pathway": "Standard NDA", "expected_timeline": "18-24 months"},
-                    {"pathway": "Fast Track", "expected_timeline": "12-18 months"},
-                    {"pathway": "Breakthrough Therapy", "expected_timeline": "10-14 months"}
-                ],
-                "orphan_drug_eligibility": False,
-                "breakthrough_status": False
-            },
-            "requirements": {
-                "clinical_trials_needed": ["Phase 2", "Phase 3"],
-                "key_studies": ["Safety and efficacy study", "Cardiovascular safety study"],
-                "regulatory_agencies": ["FDA", "EMA", "PMDA"]
-            }
-        }
+        result = sources.fetch_regulatory(molecule, indication)
 
-        self.cache_result(cache_key, result)
+        if result.get("available"):
+            self.cache_result(cache_key, result)
+
         return result
 
 

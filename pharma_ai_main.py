@@ -46,6 +46,9 @@ from langchain.text_splitter import CharacterTextSplitter
 # Config
 from config import settings
 
+# Data sources (real APIs; unavailable sources report themselves as such)
+import pharma_ai_sources as sources
+
 
 # Logging
 logging.basicConfig(level=logging.INFO)
@@ -84,110 +87,6 @@ class ResearchReport(BaseModel):
     findings: Dict[str, Any]
     pdf_path: Optional[str] = None
     recommendations: List[str]
-
-
-
-# ═══════════════════════════════════════════════════════════════════════════════
-# MOCK DATA GENERATORS (For demonstration)
-# ═══════════════════════════════════════════════════════════════════════════════
-
-
-class MockDataGenerator:
-    """Generates realistic mock data for demo purposes"""
-
-
-    @staticmethod
-    def get_market_data(molecule: str) -> Dict:
-        """Mock IQVIA market insights"""
-        return {
-            "molecule": molecule,
-            "current_market_size": f"${np.random.randint(50, 500)}M",
-            "market_growth_rate": f"{np.random.uniform(5, 25):.1f}%",
-            "competitors": [
-                {"name": f"Competitor {i}", "market_share": f"{np.random.randint(5, 30)}%"}
-                for i in range(1, 4)
-            ],
-            "top_indications": [
-                {"indication": "Type 2 Diabetes", "revenue": "$250M"},
-                {"indication": "Hypertension", "revenue": "$180M"},
-                {"indication": "Rheumatoid Arthritis", "revenue": "$120M"}
-            ],
-            "unmet_needs_score": np.random.uniform(0.6, 0.95)
-        }
-
-
-    @staticmethod
-    def get_patent_data(molecule: str) -> Dict:
-        """Mock Patent Landscape data"""
-        return {
-            "molecule": molecule,
-            "total_patents": np.random.randint(15, 50),
-            "active_patents": np.random.randint(8, 25),
-            "expiring_patents": [
-                {"patent_id": f"US{10000000 + i}", "expiry_date": f"202{4+j}-{np.random.randint(1,12):02d}"}
-                for i, j in enumerate(range(5))
-            ],
-            "freedom_to_operate": f"{np.random.uniform(0.6, 0.95):.2f}",
-            "key_patents": [
-                {"title": "Formulation of X", "owner": "Company A", "status": "Active"},
-                {"title": "Mechanism of Y", "owner": "Company B", "status": "Expiring 2026"}
-            ]
-        }
-
-
-    @staticmethod
-    def get_clinical_trial_data(molecule: str) -> Dict:
-        """Mock Clinical Trials data"""
-        return {
-            "molecule": molecule,
-            "total_trials": np.random.randint(5, 20),
-            "trials_by_phase": {
-                "Phase 1": np.random.randint(1, 5),
-                "Phase 2": np.random.randint(2, 8),
-                "Phase 3": np.random.randint(1, 5),
-                "Phase 4": np.random.randint(0, 3)
-            },
-            "ongoing_trials": [
-                {
-                    "trial_id": f"NCT{10000000 + i}",
-                    "indication": indication,
-                    "phase": phase,
-                    "status": "Recruiting",
-                    "sponsor": f"Institution {i}"
-                }
-                for i, indication, phase in [
-                    (1, "Type 2 Diabetes", "Phase 3"),
-                    (2, "Cardiovascular Disease", "Phase 2"),
-                    (3, "Chronic Kidney Disease", "Phase 2")
-                ]
-            ]
-        }
-
-
-    @staticmethod
-    def get_scientific_literature(molecule: str) -> Dict:
-        """Mock scientific literature data"""
-        return {
-            "molecule": molecule,
-            "total_publications": np.random.randint(100, 500),
-            "recent_publications": [
-                {
-                    "title": f"Novel mechanisms of {molecule} in disease X",
-                    "authors": "Smith, J. et al.",
-                    "journal": "Nature Medicine",
-                    "year": 2024,
-                    "relevance_score": 0.92
-                },
-                {
-                    "title": f"Clinical efficacy of {molecule} in patient population Y",
-                    "authors": "Johnson, A. et al.",
-                    "journal": "JAMA",
-                    "year": 2024,
-                    "relevance_score": 0.85
-                }
-            ],
-            "research_trends": ["Combination therapies", "Personalized medicine", "Novel dosage forms"]
-        }
 
 
 
@@ -254,105 +153,149 @@ class PharmaOrchestrator:
 
 
     def execute_parallel_tasks(self, query: SearchQuery, task_plan: Dict) -> Dict[str, TaskResult]:
-        """Execute agent tasks in parallel"""
+        """Run each agent's data fetch.
 
+        Every agent returns real data from a public API, or a result marked
+        unavailable with the reason. Nothing is generated to fill a gap.
+        """
 
         results = {}
         logger.info(f"Executing tasks for {query.molecule_name}: {task_plan['tasks']}")
 
+        agents = [
+            (
+                "market_analysis",
+                "market",
+                "Market Intelligence Agent",
+                lambda: sources.fetch_market_data(query.molecule_name, query.indication),
+            ),
+            (
+                "patent_analysis",
+                "patents",
+                "Patent Landscape Agent",
+                lambda: sources.fetch_patents(query.molecule_name),
+            ),
+            (
+                "clinical_trials_analysis",
+                "clinical_trials",
+                "Clinical Trials Agent",
+                lambda: sources.fetch_clinical_trials(query.molecule_name, query.indication),
+            ),
+            (
+                "scientific_literature",
+                "literature",
+                "Literature Agent",
+                lambda: sources.fetch_literature(query.molecule_name, query.indication),
+            ),
+        ]
 
-        # Execute each task
-        if "market_analysis" in task_plan["tasks"]:
-            results["market"] = TaskResult(
-                agent_name="IQVIA Insights Agent",
-                status="completed",
-                data=MockDataGenerator.get_market_data(query.molecule_name),
-                timestamp=datetime.now().isoformat()
+        for task_name, key, agent_name, fetch in agents:
+            if task_name not in task_plan["tasks"]:
+                continue
+
+            try:
+                data = fetch()
+            except Exception as exc:  # a failing source is reported, not hidden
+                logger.error("%s failed: %s", agent_name, exc)
+                data = sources.unavailable(agent_name, f"Agent raised an error: {exc}")
+
+            results[key] = TaskResult(
+                agent_name=agent_name,
+                status="completed" if data.get("available") else "unavailable",
+                data=data,
+                timestamp=datetime.now().isoformat(),
             )
-
-
-        if "patent_analysis" in task_plan["tasks"]:
-            results["patents"] = TaskResult(
-                agent_name="Patent Landscape Agent",
-                status="completed",
-                data=MockDataGenerator.get_patent_data(query.molecule_name),
-                timestamp=datetime.now().isoformat()
-            )
-
-
-        if "clinical_trials_analysis" in task_plan["tasks"]:
-            results["clinical_trials"] = TaskResult(
-                agent_name="Clinical Trials Agent",
-                status="completed",
-                data=MockDataGenerator.get_clinical_trial_data(query.molecule_name),
-                timestamp=datetime.now().isoformat()
-            )
-
-
-        if "scientific_literature" in task_plan["tasks"]:
-            results["literature"] = TaskResult(
-                agent_name="Web Intelligence Agent",
-                status="completed",
-                data=MockDataGenerator.get_scientific_literature(query.molecule_name),
-                timestamp=datetime.now().isoformat()
-            )
-
 
         return results
 
-
     def synthesize_findings(self, query: SearchQuery, results: Dict[str, TaskResult]) -> Dict:
-        """Synthesize findings and generate recommendations"""
+        """Build the findings from whatever real data came back.
 
+        Sources that were unavailable are listed under `data_gaps`, so the
+        report shows what is missing instead of papering over it.
+        """
 
         synthesis = {
             "molecule": query.molecule_name,
             "analysis_type": query.query_type,
             "timestamp": datetime.now().isoformat(),
-            "summary": f"Comprehensive analysis of {query.molecule_name}",
+            "summary": f"Analysis of {query.molecule_name} from the sources available",
             "key_findings": [],
+            "data_gaps": [],
+            "sources": [],
             "opportunities": [],
             "risks": [],
-            "recommendations": []
+            "recommendations": [],
         }
 
+        for key, result in results.items():
+            data = result.data
 
-        # Synthesize from market data
-        if "market" in results:
-            market_data = results["market"].data
-            synthesis["market_analysis"] = market_data
-            synthesis["key_findings"].append(f"Market size: {market_data['current_market_size']}")
-            synthesis["key_findings"].append(f"Growth rate: {market_data['market_growth_rate']}")
+            if not data.get("available"):
+                synthesis["data_gaps"].append(
+                    {"agent": result.agent_name, "reason": data.get("reason", "No reason given")}
+                )
+                continue
 
+            synthesis[key] = data
+            synthesis["sources"].append(
+                {
+                    "agent": result.agent_name,
+                    "source": data.get("source"),
+                    "query_url": data.get("query_url"),
+                    "retrieved_at": data.get("retrieved_at"),
+                }
+            )
 
-        # Synthesize from patents
-        if "patents" in results:
-            patent_data = results["patents"].data
-            synthesis["patent_analysis"] = patent_data
-            synthesis["key_findings"].append(f"Freedom to operate: {patent_data['freedom_to_operate']}")
-            if float(patent_data["freedom_to_operate"]) < 0.7:
-                synthesis["risks"].append("Patent landscape crowded - freedom-to-operate concerns")
+        # Key findings quote only counts that came back from a real query.
+        trials = synthesis.get("clinical_trials")
+        if trials:
+            total = trials.get("total_matching_registry")
+            returned = trials.get("total_returned", 0)
+            if total is not None:
+                synthesis["key_findings"].append(
+                    f"{total} trials on ClinicalTrials.gov match this intervention "
+                    f"({returned} retrieved and summarised)."
+                )
+            by_phase = trials.get("trials_by_phase") or {}
+            if by_phase:
+                phases = ", ".join(f"{phase}: {count}" for phase, count in sorted(by_phase.items()))
+                synthesis["key_findings"].append(f"Retrieved trials by phase - {phases}.")
 
+        literature = synthesis.get("literature")
+        if literature:
+            total = literature.get("total_matching")
+            if total is not None:
+                synthesis["key_findings"].append(
+                    f"{total} publications in Europe PMC match the query "
+                    f"'{literature.get('search_query')}' "
+                    f"({literature.get('total_returned', 0)} retrieved)."
+                )
 
-        # Synthesize from clinical trials
-        if "clinical_trials" in results:
-            trial_data = results["clinical_trials"].data
-            synthesis["clinical_trials"] = trial_data
-            synthesis["key_findings"].append(f"Ongoing trials: {trial_data['total_trials']}")
+        if not synthesis["key_findings"]:
+            synthesis["key_findings"].append(
+                "No source returned data for this query. See the data gaps below."
+            )
 
+        # Next steps follow from the gaps rather than being a fixed list
+        # printed whatever the query returned.
+        recommendations = []
+        if trials:
+            recommendations.append(
+                "Review the retrieved trials for indications outside the approved label."
+            )
+        if literature:
+            recommendations.append(
+                "Read the most recent publications listed for mechanisms worth following up."
+            )
+        for gap in synthesis["data_gaps"]:
+            recommendations.append(f"Source still needed - {gap['agent']}: {gap['reason']}")
 
-        # Generate recommendations
-        synthesis["recommendations"] = [
-            "Conduct detailed competitive analysis for target indications",
-            "Explore combination therapy opportunities",
-            "Evaluate alternative dosage forms (patch, spray, extended-release)",
-            "Assess pediatric and geriatric population needs",
-            "Review regulatory pathways for accelerated approval"
+        synthesis["recommendations"] = recommendations or [
+            "Configure at least one data source before relying on this report."
         ]
 
-
         return synthesis
-
 
     def generate_report(self, query: SearchQuery, synthesis: Dict) -> str:
         """Generate PDF report"""
@@ -420,6 +363,38 @@ class PharmaOrchestrator:
 
 
         # Recommendations
+        # Data gaps: what could not be looked up, and why. This section is
+        # printed before the recommendations so a reader sees the limits of
+        # the report before acting on it.
+        if synthesis.get("data_gaps"):
+            elements.append(Paragraph("<b>Data Not Available</b>", styles['Heading2']))
+            elements.append(Paragraph(
+                "No figures are reported for the sources below. Nothing in this "
+                "report is estimated or filled in for them.",
+                styles['BodyText']
+            ))
+            elements.append(Spacer(1, 6))
+            for gap in synthesis["data_gaps"]:
+                elements.append(Paragraph(
+                    f"• <b>{gap['agent']}</b>: {gap['reason']}", styles['BodyText']
+                ))
+            elements.append(Spacer(1, 12))
+
+        # Sources actually queried, with the query URL so each figure above
+        # can be checked.
+        if synthesis.get("sources"):
+            elements.append(Paragraph("<b>Sources</b>", styles['Heading2']))
+            for src in synthesis["sources"]:
+                line = f"• <b>{src['agent']}</b>: {src['source']}"
+                if src.get("retrieved_at"):
+                    line += f" (retrieved {src['retrieved_at']})"
+                elements.append(Paragraph(line, styles['BodyText']))
+                if src.get("query_url"):
+                    elements.append(Paragraph(
+                        f"<font size=7>{src['query_url']}</font>", styles['BodyText']
+                    ))
+            elements.append(Spacer(1, 12))
+
         elements.append(Paragraph("<b>Recommendations</b>", styles['Heading2']))
         for i, rec in enumerate(synthesis["recommendations"], 1):
             elements.append(Paragraph(f"{i}. {rec}", styles['BodyText']))

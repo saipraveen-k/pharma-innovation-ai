@@ -4,25 +4,32 @@
 
 ## Overview
 
-**PharmaAI** is an enterprise-grade **Agentic AI system** that accelerates pharmaceutical innovation by automating the discovery of new product opportunities using coordinated AI agents.
+**PharmaAI** is a multi-agent research system that gathers pharmaceutical data about a molecule from public databases and writes it up as a PDF report.
 
 ### 🎯 What It Does
 
-- **Scans** regulatory databases, clinical trials, patents, and scientific literature
-- **Identifies** unmet medical needs and repurposing opportunities  
-- **Analyzes** market potential, competitive landscape, and patent freedom
-- **Generates** comprehensive PDF reports with recommendations in **hours instead of months**
+- **Queries** ClinicalTrials.gov, Europe PMC (which indexes PubMed) and openFDA for a molecule
+- **Counts** the indications that molecule is already being trialled for, straight from the trial records
+- **Generates** a PDF report that cites every source and query URL
+
+### ⚠️ What it does not do
+
+This matters more than the feature list, because a generated report looks authoritative whether or not the numbers behind it are real.
+
+- **No invented data.** Every figure comes from a live API call, or it is not printed. A source that cannot be reached is listed under "Data Not Available" with the reason.
+- **Patent and market figures are not available.** Patent counts, expiry dates, freedom-to-operate scores, market size, growth rates and competitor shares need licensed sources (PatentsView/USPTO/EPO, IQVIA). None is wired up, so those agents report as unavailable. Earlier versions of this project printed fixed example values for them, which could be mistaken for findings; that has been removed.
+- **No opportunity score.** Ranking an indication by commercial potential needs market data, so the repurposing tool reports trial counts per indication with links, and no score.
+- **Regulatory pathways and timelines are not predicted.** openFDA gives the approved label; expected approval timelines are a case-by-case judgement and are not reported.
 
 ### 🚀 Key Capabilities
 
 | Feature | Benefit |
 |---------|---------|
-| **7 Specialized Agents** | Each focuses on specific data domain (patents, trials, markets, etc.) |
-| **Multi-Source Integration** | ClinicalTrials.gov, USPTO, PubMed, IQVIA, internal PDFs |
-| **Async Task Orchestration** | Parallel execution for faster results |
-| **Evidence-Based Scoring** | Scientific methodology for opportunity ranking |
-| **Automated Report Generation** | Professional PDFs with charts and citations |
-| **Enterprise Security** | RBAC, audit logging, secure APIs |
+| **Agent per data domain** | Trials, literature, regulatory, repurposing candidates |
+| **Real public sources** | ClinicalTrials.gov API v2, Europe PMC, openFDA — no API key needed |
+| **Honest gaps** | Unavailable sources are named with a reason, never filled in |
+| **Cited reports** | Every PDF lists its sources and the exact query URLs |
+| **Caching** | Successful lookups are cached; failures are not |
 
 ---
 
@@ -74,13 +81,17 @@
 
 | Agent | Role | Data Sources |
 |-------|------|--------------|
-| **IQVIA Insights** | Market analysis, competition, trends | Market reports, IQVIA API, financial data |
-| **Patent Landscape** | IP analysis, freedom-to-operate | USPTO, WIPO, Google Patents |
-| **Clinical Trials** | Research status, ongoing studies | ClinicalTrials.gov, WHO ICTRP |
-| **Web Intelligence** | Scientific articles, regulations | PubMed, ScienceDirect, FDA/EMA sites |
-| **Internal Knowledge** | Company strategy, prior research | Internal PDFs, vector DB |
-| **EXIM Trade** | Market access, regional trends | Trade databases, customs data |
-| **Report Generation** | PDF synthesis, visualizations | All above agents + templates |
+| Agent | Role | Data source | Status |
+|-------|------|-------------|--------|
+| **Clinical Trials** | Trials for a molecule, by phase and status | ClinicalTrials.gov API v2 | ✅ Live, no key needed |
+| **Literature** | Recent publications | Europe PMC REST API | ✅ Live, no key needed |
+| **Regulatory** | Approved US labelling | openFDA drug label API | ✅ Live, no key needed |
+| **Repurposing** | Indications counted from real trial records | Derived from ClinicalTrials.gov | ✅ Live |
+| **Patent Landscape** | IP analysis, freedom-to-operate | Needs PatentsView/USPTO/EPO client | ⛔ Not configured — reports unavailable |
+| **Market Intelligence** | Market size, growth, competitors | Needs a licensed source (IQVIA etc.) | ⛔ Not configured — reports unavailable |
+| **Report Generation** | PDF synthesis with citations | All available agents | ✅ Live |
+
+Every agent returns `available: True` with data and a `query_url`, or `available: False` with a reason. Callers check that flag before reading anything.
 
 ---
 
@@ -623,3 +634,19 @@ Built with:
 
 **Last Updated**: December 8, 2024
 **Version**: 1.0.0-beta
+
+---
+
+## Testing
+
+```bash
+python -m unittest test_sources -v
+```
+
+`test_sources.py` checks the parsers against recorded API responses and
+confirms that a failed lookup returns `available: False` with no data
+attached, rather than an empty result that could read as "nothing found".
+
+These tests do not call the live APIs. If an endpoint changes its response
+shape, the tests still pass and the live call returns an unavailable result
+with the parse error — run a real query after any upstream API change.
