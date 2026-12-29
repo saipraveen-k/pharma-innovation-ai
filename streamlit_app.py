@@ -9,7 +9,6 @@ import requests
 import json
 from datetime import datetime
 from pathlib import Path
-import pandas as pd
 import os
 from config import settings
 
@@ -485,61 +484,31 @@ if st.session_state.search_results:
     # DETAILED ANALYSIS TABS
     # ═══════════════════════════════════════════════════════════════════════════════
     
-    tab1, tab2, tab3, tab4 = st.tabs(
-        ["📊 Market Analysis", "📜 Patent Data", "🏥 Clinical Trials", "🎯 Recommendations"]
-    )
-    
+    tab1, tab2, tab3 = st.tabs(["🏥 Clinical Trials", "📚 Publications", "🎯 Recommendations"])
+
     with tab1:
         if "clinical_trials" in findings:
             trials = findings["clinical_trials"]
-            st.markdown("**Clinical trials**")
             st.caption(trials.get("query_url") or trials.get("source", ""))
             for trial in trials.get("trials", [])[:10]:
                 st.markdown(
                     f"- [{trial['trial_id']}]({trial['url']}) — {trial['title'][:110]} "
                     f"({trial['phase']}, {trial['status']})"
                 )
+        else:
+            st.info("No clinical trial data available")
 
+    with tab2:
         if "literature" in findings:
-            literature = findings["literature"]
-            st.markdown("**Publications**")
-            for paper in literature.get("papers", [])[:10]:
+            for paper in findings["literature"].get("papers", [])[:10]:
                 st.markdown(
                     f"- [{paper['title'][:110]}]({paper['url']}) — "
                     f"{paper['journal']} ({paper['year']})"
                 )
-            
-            st.write("**Key Patents:**")
-            if "key_patents" in patent:
-                patents_df = pd.DataFrame(patent["key_patents"])
-                st.dataframe(patents_df, use_container_width=True)
         else:
-            st.info("No patent analysis data available")
-    
+            st.info("No publications available")
+
     with tab3:
-        if "clinical_trials" in findings:
-            trials = findings["clinical_trials"]
-            st.markdown("#### <span style='color:#00CED1'>Clinical Trial Landscape</span>", unsafe_allow_html=True)
-            
-            col1, col2, col3, col4 = st.columns(4)
-            
-            with col1:
-                st.metric("Phase 1", trials["trials_by_phase"].get("Phase 1", 0))
-            with col2:
-                st.metric("Phase 2", trials["trials_by_phase"].get("Phase 2", 0))
-            with col3:
-                st.metric("Phase 3", trials["trials_by_phase"].get("Phase 3", 0))
-            with col4:
-                st.metric("Phase 4", trials["trials_by_phase"].get("Phase 4", 0))
-            
-            st.write("**Ongoing Trials:**")
-            if "ongoing_trials" in trials:
-                trials_df = pd.DataFrame(trials["ongoing_trials"])
-                st.dataframe(trials_df, use_container_width=True)
-        else:
-            st.info("No clinical trial data available")
-    
-    with tab4:
         st.markdown("#### <span style='color:#00CED1'>Strategic Recommendations</span>", unsafe_allow_html=True)
         
         if results.get("recommendations"):
