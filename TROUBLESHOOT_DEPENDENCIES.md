@@ -23,10 +23,10 @@ python --version
 
 **Expected Output:**
 ```
-Python 3.9.x, 3.10.x, or 3.11.x
+Python 3.11.x or later
 ```
 
-If you have Python 3.8 or lower:
+If you have Python 3.10 or lower:
 ```bash
 # Install Python 3.11 (recommended)
 # macOS
@@ -61,22 +61,22 @@ pip install -r requirements.txt --no-cache-dir
 **Option A: Install core packages first**
 ```bash
 # Step 1: Install essentials
-pip install fastapi==0.104.1 uvicorn==0.24.0 pydantic==2.5.0
+pip install fastapi==0.162.5 uvicorn==0.54.0 pydantic==2.14.4
 
 # Step 2: Verify installation
 python -c "import fastapi; print('✅ FastAPI installed')"
 
 # Step 3: Install data packages
-pip install pandas==2.1.3 numpy==1.26.2
+pip install pandas==2.3.3 numpy==2.3.5
 
 # Step 4: Install database packages
 pip install sqlalchemy==2.0.23 psycopg2-binary==2.9.9 redis==5.0.1
 
 # Step 5: Install AI packages
-pip install openai==1.3.0 langchain==0.0.339
+pip install langchain-openai==1.8.11
 
 # Step 6: Install testing packages
-pip install pytest==7.4.3 pytest-asyncio==0.21.1 pytest-cov==4.1.0 httpx==0.25.2
+pip install pytest==9.0.3 pytest-asyncio==0.21.1 pytest-cov==4.1.0 httpx==0.25.2
 
 # Step 7: Install monitoring
 pip install prometheus-client==0.19.0
@@ -99,13 +99,13 @@ pip install --upgrade pip
 
 # Install absolute essentials only
 pip install \
-  fastapi==0.104.1 \
-  uvicorn==0.24.0 \
-  pydantic==2.5.0 \
+  fastapi==0.162.5 \
+  uvicorn==0.54.0 \
+  pydantic==2.14.4 \
   sqlalchemy==2.0.23 \
   psycopg2-binary==2.9.9 \
-  openai==1.3.0 \
-  pytest==7.4.3
+  langchain-openai==1.8.11 \
+  pytest==9.0.3
 
 # Test this works
 python pharma_ai_main.py
@@ -154,20 +154,19 @@ def test_search(mocker):
 
 **File: `requirements_minimal.txt`**
 ```
-fastapi==0.104.1
-uvicorn==0.24.0
-pydantic==2.5.0
+fastapi==0.162.5
+uvicorn==0.54.0
+pydantic==2.14.4
 sqlalchemy==2.0.23
 psycopg2-binary==2.9.9
 redis==5.0.1
-openai==1.3.0
-langchain==0.0.339
-requests==2.31.0
-pandas==2.1.3
-numpy==1.26.2
-pytest==7.4.3
+langchain-openai==1.8.11
+requests==2.34.2
+pandas==2.3.3
+numpy==2.3.5
+pytest==9.0.3
 pytest-asyncio==0.21.1
-python-dotenv==1.0.0
+python-dotenv==1.2.5
 prometheus-client==0.19.0
 ```
 

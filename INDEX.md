@@ -136,7 +136,6 @@
    ├─ PDF generation (ReportLab)
    ├─ Database (SQLAlchemy, Psycopg2)
    ├─ Caching (Redis)
-   ├─ Vector DB (Chroma)
    └─ Monitoring (Prometheus, Sentry)
 
 4. 🔐 .env.example (~40 lines)

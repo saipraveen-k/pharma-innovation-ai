@@ -249,7 +249,7 @@ with col1:
 
 
 with col2:
-    if st.button("🔄 Clear Results", use_container_width=True):
+    if st.button("🔄 Clear Results", width='stretch'):
         st.session_state.search_results = None
         st.rerun()
 
@@ -313,7 +313,7 @@ col1, col2, col3 = st.columns([2, 1, 1])
 with col1:
     search_button = st.button(
         "🚀 Analyze Innovation Opportunity",
-        use_container_width=True,
+        width='stretch',
         type="primary"
     )
 
@@ -574,7 +574,7 @@ if st.session_state.search_results:
                                 data=pdf_file.read(),
                                 file_name=pdf_filename,
                                 mime="application/pdf",
-                                use_container_width=True
+                                width='stretch'
                             )
                     except Exception as e:
                         st.error(f"❌ Error reading file: {str(e)}")
@@ -592,7 +592,7 @@ if st.session_state.search_results:
                                 data=response.content,
                                 file_name=pdf_filename,
                                 mime="application/pdf",
-                                use_container_width=True
+                                width='stretch'
                             )
                         else:
                             st.warning(f"⚠️ API returned status {response.status_code}")
@@ -606,7 +606,7 @@ if st.session_state.search_results:
                 st.caption(f"**URL:** `/reports/{pdf_filename}`")
                 st.caption(f"**Generated:** {results.get('timestamp', 'Unknown')}")
                 
-                if st.button("🌐 Open in Browser", use_container_width=True):
+                if st.button("🌐 Open in Browser", width='stretch'):
                     st.info(f"[Click here to open PDF]({API_BASE_URL}{pdf_url})")
         
         except Exception as e:
