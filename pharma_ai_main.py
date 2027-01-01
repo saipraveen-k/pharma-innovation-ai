@@ -21,6 +21,7 @@ import uuid
 
 # Core imports
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 import uvicorn
 
@@ -36,11 +37,6 @@ from reportlab.lib.pagesizes import letter
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, PageBreak, Table, TableStyle
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib import colors
-
-
-# Vector DB for internal knowledge
-from langchain_community.vectorstores import Chroma
-from langchain.text_splitter import CharacterTextSplitter
 
 
 # Config
@@ -555,9 +551,9 @@ async def download_report(filename: str):
     """Download a generated report PDF"""
 
 
-    file_path = settings.reports_dir / filename
+    file_path = settings.reports_dir / Path(filename).name
     if file_path.exists():
-        return file_path
+        return FileResponse(file_path)
 
 
     raise HTTPException(status_code=404, detail=f"Report {filename} not found")

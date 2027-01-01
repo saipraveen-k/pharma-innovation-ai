@@ -162,10 +162,11 @@ Modify agent configuration in pharma_ai_main.py to adjust behavior.
 ### Load Internal PDFs
 
 ```python
-from langchain.document_loaders import PDFLoader
-from langchain_community.vectorstores import Chroma
+# Not installed with the app: pip install langchain-community langchain-chroma pypdf
+from langchain_community.document_loaders import PyPDFLoader
+from langchain_chroma import Chroma
 
-loader = PDFLoader("document.pdf")
+loader = PyPDFLoader("document.pdf")
 docs = loader.load()
 # Process and store in vector DB
 ```

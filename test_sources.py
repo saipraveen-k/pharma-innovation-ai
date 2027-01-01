@@ -7,6 +7,7 @@ live endpoints still return this shape: run `python pharma_ai_sources.py`
 style calls against the real APIs for that.
 """
 
+import os
 import unittest
 from unittest.mock import patch
 
@@ -153,6 +154,20 @@ class UnconfiguredSourceTests(unittest.TestCase):
             self.assertIn("configured", result["reason"])
             # No numeric payload of any kind.
             self.assertEqual(set(result) & {"data", "patents", "market_size"}, set())
+
+
+class TestReportDownload(unittest.TestCase):
+    def test_the_pdf_itself_is_sent(self):
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "not-a-real-key"}):
+            import pharma_ai_main as main
+        from fastapi.testclient import TestClient
+
+        pdf = main.settings.reports_dir / "test_report_download.pdf"
+        pdf.parent.mkdir(parents=True, exist_ok=True)
+        pdf.write_bytes(b"%PDF-1.4 test")
+        self.addCleanup(pdf.unlink)
+        answer = TestClient(main.app).get(f"/reports/{pdf.name}")
+        self.assertEqual(answer.content, b"%PDF-1.4 test")
 
 
 if __name__ == "__main__":
